@@ -27,6 +27,45 @@ would need.
 Non-goals: sending anything automatically, running analytics, crash reporting, or putting typed text in a public
 GitHub issue. Nothing leaves the phone unless the user exports it themselves. This must fit the existing Privacy page.
 
+## The human element comes first
+
+The goal is a keyboard that works for how real people type, not one that scores well on scripted taps. People differ in
+ways a script does not capture, and these differences are what the diary (below) exists to record:
+
+- **Posture:** one thumb, two thumbs, index finger, phone held high or resting on a table, walking or in a vehicle. Each
+  shifts where taps land and how big the errors are. (Inferred from general typing research; the diary measures it per person.)
+- **Hurry and sloppiness:** the same person types differently when rushing, tired or distracted, so errors cluster in
+  bursts rather than evenly.
+- **Mid-word corrections:** people backspace, retype, pick a suggestion, or fix a word later, in patterns that say
+  what they meant. A script that types the right letters once never produces these.
+- **Swipe habits:** how much a person swipes versus taps, and which words they swipe. The keyboard already has swipe
+  typing (`Glide.kt`), so this is measurable.
+- **Personal vocabulary:** names, slang, abbreviations, other languages mixed in, which a general word list misses.
+- **How errors cluster:** the same few keys, the same few word shapes, the same times of day. These clusters are what tuning should go after.
+
+**The source of truth is the human diary. The black-box harness (a later section) is a regression benchmark, not a
+substitute.** The harness is useful to check that a change does not break things and to compare against other keyboards
+repeatably, but a score on scripted typing only matters to the extent that the scripts behave like real people.
+A change should be judged first on real diaries (fewer undos, fewer retypes, fewer corrections the person had to fix) and
+only then on the harness.
+
+### What the diary must capture about the person
+
+On top of the per-word events listed in the pipeline below, record context that explains the person, never their text:
+
+| Field | Why | How |
+|---|---|---|
+| Typing speed and rhythm (time between taps, bursts) | Hurried versus careful typing | Timestamps, kept as intervals |
+| Tap geometry (offset, and how it changes through a session) | Posture and fatigue effects | Per-letter offsets, already tracked for calibration |
+| Swipe versus tap, and swipe outcomes | Swipe habits | Gesture type per word |
+| Hand and posture | One thumb versus two changes the error pattern | Optional self-report ("one hand / two hands / other"), asked rarely, plus inferred from tap geometry. Inference is unverified. |
+| Edit behaviour | What the person meant | Backspace runs, retypes, suggestion picks, later fixes of the same word |
+| Vocabulary | Words the dictionary lacks | Counts of words the person keeps that the list marked unknown, in masked form unless they opt in |
+
+Real typists to start with are Logan and their cousin, both heavy Gboard and Samsung Keyboard users. Their own keyboards
+can also supply a human baseline: what the person actually types and fixes there, if they are comfortable logging it.
+That is a consent and privacy question for each person, not an assumption.
+
 ## Proposed pipeline
 
 ### 1. Typing diary (on device, opt-in, off by default)
@@ -93,6 +132,11 @@ before it replaces it. The formula stays as the fallback.
 
 ## Black-box parity harness: measuring against other keyboards
 
+**Role of this section: a regression benchmark.** The harness checks that tuning changes do not break things and
+compares against other keyboards repeatably. It does **not** replace the human diary above, which is the source of truth
+for what people struggle with. The harness only measures what real people struggle with if it is built from their data
+(see "Seeding the harness from human data" below).
+
 The idea: run the Tokalot Keyboard and popular keyboards (mainly Gboard, and Samsung Keyboard) inside a controlled
 Android environment, drive them with the same simulated typing, and record what each one does. The script knows the
 text it meant to type, so every run is automatically labelled and gives a score per keyboard. This section records
@@ -142,6 +186,25 @@ already tracks tap offsets for calibration). Aalto's touchscreen-typing model si
 typing and says its code and data are open to use, with no licence stated, so check each source before use
 ([Aalto](https://userinterfaces.aalto.fi/touchscreen-typing)).
 
+### Seeding the harness from human data
+
+A scripted typist is only as realistic as its parameters, so fit them from diaries:
+
+1. **Tap noise:** per-key offset and spread from each person's real taps, separately for each posture or session type
+   where the diary can tell them apart. Not one global Gaussian.
+2. **Speed and burstiness:** replay real inter-tap timings so hurried typing produces the clustered, uneven errors real
+   people make.
+3. **Error mix:** reuse the person's own typed-to-intended confusions as the script's slips, in the same proportions,
+   instead of random letter swaps.
+4. **Corrections and swipes:** include realistic backspace, retype and swipe sequences taken from the diary, so
+   the harness exercises the undo and suggestion paths that matter most.
+5. **Vocabulary:** draw the text to type from the person's own word list and phrases, not only generic sentences.
+6. **Check realism:** after fitting, compare the harness's error rate and confusion table to the real diary. If they
+   disagree materially, the harness is not trustworthy yet and its scores should not drive decisions.
+
+Each person gets their own profile (Logan, cousin, and so on), so the harness can answer "does this change help someone
+who types like Logan" rather than "does it help an average typist".
+
 ### From capture to tuning
 
 1. Aggregate on the host into a **digest**: a typed-to-intended confusion table per keyboard, false corrections,
@@ -188,7 +251,7 @@ makes a model good for these users. Public data is best used to pre-train, and d
 
 1. This doc agreed, and the privacy rules signed off.
 2. Typing diary and digest export (Android only), behind the new switch.
-3. Replay harness and `TUNING.md`.
+3. Replay harness (first on real diaries, then the black-box benchmark seeded from them) and `TUNING.md`.
 4. First tuning round with the author's own diary, shipped as a beta.
 5. Decide on a learned model once there is enough data.
 
@@ -198,5 +261,6 @@ makes a model good for these users. Public data is best used to pre-train, and d
 - Where does an exported digest go (a private chat, a private repo, a form)? It should never be a public issue.
 - Should the desktop apps get the same diary, or is this Android-only?
 - How big does the dataset need to be before step 6 is worth starting?
+- Will the cousin keep a diary too, and is each person comfortable with the posture self-report and a Gboard or Samsung baseline log?
 - Which host runs the parity harness: a real phone on someone's computer, a local emulator, or a CI emulator?
 - Is a Samsung phone available for Samsung Keyboard runs?
