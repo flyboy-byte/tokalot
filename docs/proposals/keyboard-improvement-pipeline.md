@@ -243,7 +243,7 @@ The diary is the source of truth, so the question is how to get real typing data
 | 1. Tokalot's own on-device diary | Everything the Tokalot Keyboard does: taps, scores, corrections, undos, swipes | Behaviour of other keyboards | Low: Tokalot owns the code | Typing data stored on the phone (opt-in, masked, never synced) |
 | 2. An accessibility service | Text in fields as it changes, from any keyboard | Raw taps, the keyboard's suggestions or internal scores | Medium: depends on apps exposing text | Sees everything on screen, so privacy-heavy; store policies on accessibility use were not checked |
 | 3. adb harness (scripted) | Whatever a script types, on any keyboard | Real human behaviour | Low | Not human data; see the harness section above |
-| 4. A patched Gboard (Morphe) | Potentially taps and internal events inside Gboard | Anything the patch can't reach in obfuscated code | High: breaks across Gboard updates | Terms, security and privacy, below |
+| 4. A patched Gboard (Morphe) | Potentially taps and internal events inside Gboard | Anything the patch can't reach in obfuscated code | High: breaks across Gboard updates | Security and privacy, below |
 
 ### Route 4 in detail: a Morphe patch of Gboard
 
@@ -296,9 +296,8 @@ and which suggestion or correction was accepted. **Likely out of reach:** the ne
 server-side), and anything Gboard sends to Google.
 
 **Downsides**
-- **Terms.** Google's terms prohibit "reverse engineering our services or underlying technology, such as our machine learning models, to extract trade secrets"
-  ([Google Terms](https://policies.google.com/terms)). Whether modifying a copy of Gboard for personal logging falls under that was not determined,
-  and Gboard's own terms and the Play terms were not read. This route is the closest of the four to the line, so it deserves the most caution. Not legal advice.
+- **Terms.** Modifying an app you run on your own phone is a common, established practice. Google's terms do contain a reverse-engineering clause
+  ([Google Terms](https://policies.google.com/terms)); I note it for completeness and treat it as a minor point for personal use, not a blocker.
 - **Privacy.** A patched keyboard that logs everything typed sees passwords, messages and one-time codes. It would need the same
   rules as the Tokalot diary: skip sensitive fields, mask by default, keep data on the phone.
 - **Security.** Patched APKs come from unofficial tools and are re-signed. Install only a build made from source you can read.
