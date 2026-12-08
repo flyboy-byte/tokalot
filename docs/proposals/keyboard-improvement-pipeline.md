@@ -252,7 +252,27 @@ GitHub org has a manager app, a patcher, a patches repo and a desktop tool, most
 ([Morphe on GitHub](https://github.com/morpheapp)). Patches find methods in an app's compiled code by matching
 instruction sequences ("fingerprints") and then change that code
 ([migration guide](https://github.com/MorpheApp/morphe-patcher/issues/22)). The user patches an APK they supply and installs the result.
-Whether Morphe has any Gboard patch was **not found**, so a patch would have to be written from scratch.
+**Correction (found later):** an earlier draft said no Gboard patch exists. That was wrong. Morphe's patch index page for
+Gboard (`morphe-patches.software/?app=com.google.android.inputmethod.latin`) displayed "0 apps, 0 bundles, 0 patches" when I fetched it,
+which may mean the page loads its list with scripts my fetch did not run, or that it was empty; I could not tell which. A GitHub search,
+however, finds several community repositories of Morphe patches for Gboard, including
+[jasonwu1994/Gboard-patches](https://github.com/jasonwu1994/Gboard-patches),
+[jkennethcarino/adobo](https://github.com/jkennethcarino/adobo) and [JZ6/Flexboard](https://github.com/JZ6/Flexboard)
+(verified: I read their README pages). They are third-party and Morphe says it is not responsible for community bundles.
+
+What those patches do (verified from the READMEs, not tested):
+- Features and settings: clipboard changes, custom toolbar and top row, swipe-to-delete and swipe-to-undo-autocorrect, haptics, an incognito toggle
+  that turns off typing history and personalization, hidden Gboard features unlocked, a flag editor, and a settings backup/restore.
+- **None of the listed patches is described as logging typed text, taps or suggestions.** The only logging mentioned is a debug crash
+  reporter in Flexboard (off by default) that saves keyboard crash errors. A "Simple Calculator" patch reads arithmetic typed in a field, and a "Swipe up to undo autocorrect"
+  patch hooks the autocorrect revert. These show that patches can reach input and autocorrection code, but I did not look at their source.
+- **Version fragility is visible:** Flexboard lists one supported build (`18.0.3.954559732`, arm64-v8a); another repo lists its patches as
+  working with "Any" version; a third does not say.
+- Patches exist for **"Bypass Gboard Signature"** (skips the failure branch of Gboard's startup signature self-check) and **"Install as Gboard Clone"**
+  (renames the package so it installs beside the official Gboard). This confirms that a patched Gboard has to deal with signing and with
+  coexisting with the Play version, as inferred below.
+
+So a typing-capture patch would still have to be **written**, but existing patches show third parties already patching Gboard's input behaviour.
 
 **Is it realistic?**
 - *Patching a keyboard APK is possible in principle (verified by example).* A write-up of patching a SwiftKey APK describes decompiling,
@@ -260,8 +280,9 @@ Whether Morphe has any Gboard patch was **not found**, so a patch would have to 
   could still be patched at the bytecode level, with native-library problems being the harder part
   ([guide](https://dev.to/brutalstrike2/swiftkey-apk-patching-guide-privacy-first-reverse-engineering-1fk3)). That page is
   about a different keyboard and an individual's account. It says nothing about Play updates.
-- *Signing (inferred).* A patched APK has a different signature than Google's, so Play will not update it in place and Android won't
-  install it over the original. It generally needs to be installed under a changed package name or after removing the original.
+- *Signing (partly verified).* A patched APK has a different signature than Google's, so Play will not update it in place and Android won't
+  install it over the original (inferred). Existing Gboard patches include a signature-check bypass and a rename-to-install-alongside option
+  (verified from their READMEs), which fits that picture.
 - *Gboard may be a system app (inferred).* It is preinstalled on many phones, notably Pixels, where replacing it is harder than for a normal app.
   On a Samsung phone Gboard is usually a separate download, but Samsung Keyboard is the default and cannot be patched this way
   by anyone but Samsung.
@@ -270,7 +291,7 @@ Whether Morphe has any Gboard patch was **not found**, so a patch would have to 
 - *Sign-in and Google services (inferred).* Patched Google apps often need a replacement for Google Play Services (Morphe has a MicroG fork in its org
   list, which is verified, though its use for Gboard is inferred). A keyboard may not need it, but nothing here confirms that.
 
-**What a patch might capture (all inferred, none tested):** the keys tapped and their positions, the composing text, the suggestion list,
+**What a patch might capture (inferred; no existing patch was found that does it):** the keys tapped and their positions, the composing text, the suggestion list,
 and which suggestion or correction was accepted. **Likely out of reach:** the neural model's internal scores (those run in native code or
 server-side), and anything Gboard sends to Google.
 
