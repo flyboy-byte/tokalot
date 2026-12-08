@@ -6,15 +6,19 @@ Status: proposal, for discussion. This PR changes no code. It is a feature reque
 
 The keyboard's autocorrect and suggestions (`Autocorrect.kt`, `KeyboardWords.kt`, `TypingHistory.kt`,
 `LearnLog.kt`, `TapCalibration.kt`, `SpokenWords.kt`) are a hand-tuned scoring formula, not a trained model:
-word frequency from a bundled list, minus an edit-distance cost that knows about key positions, plus bigram and
-trigram context, plus the user's own history. The constants (`SURE_ENOUGH = 6`, `CLOSE_ENOUGH = 1.0`, the 3.5 per
-edit, the learn thresholds in `KeyboardLearn`) were picked by hand and checked against ~40 unit tests.
+word frequency from a bundled list (built from the Android Open Source Project's 2014 English dictionary, see
+`tools/keyboard/make_wordlist.py`), minus 3.5 per edit of an edit-distance cost that knows about key positions, a penalty
+for offering a name or abbreviation for a lower-case word, plus context (the dictionary's likeliest next words and the user's own
+word pairs and triples), plus the user's own typing and dictation history. The constants (`SURE_ENOUGH = 6`, `CLOSE_ENOUGH = 1.0`,
+`EDIT = 3.5`, and `KeyboardLearn`'s `TIMES = 3` uses on `DAYS = 2` days) were picked by hand and are checked by unit tests:
+41 in `KeyboardTest.kt` plus about 40 more in `LearnTest`, `TapCalibrationTest`, `SpokenWordsTest`, `KeysTest` and `FitTest`.
 
 That is a reasonable start, but it means three things are missing:
 
-1. **No measurement.** Nothing records how often a correction was right. The app keeps counters (undos, fixes,
-   tap averages) but throws away the actual events, so "autocorrect feels worse than Gboard" can't be turned into
-   something a person or a coding agent can act on.
+1. **No measurement.** Nothing records how often a correction was right. `LearnLog` keeps what it needs to act
+   (undo counts per typed word, and typo-to-fix pairs with points) and `TapCalibration` keeps per-letter averages, but the
+   events themselves are not kept: what was offered, the score, the context, the taps and the timing. So "autocorrect feels
+   worse than Gboard" can't be turned into something a person or a coding agent can act on.
 2. **No tuning loop.** Changing a constant means guessing, shipping, and waiting for someone to say whether it felt better.
 3. **No path to a learned model.** A small neural model needs data from real typing on real keys, and none is collected.
 
@@ -62,7 +66,7 @@ On top of the per-word events listed in the pipeline below, record context that 
 | Edit behaviour | What the person meant | Backspace runs, retypes, suggestion picks, later fixes of the same word |
 | Vocabulary | Words the dictionary lacks | Counts of words the person keeps that the list marked unknown, in masked form unless they opt in |
 
-Real typists to start with are Logan and their cousin, both heavy Gboard and Samsung Keyboard users. Their own keyboards
+Real typists to start with are Logan and their cousin, who have used both Gboard and Samsung Keyboard. Their own keyboards
 can also supply a human baseline: what the person actually types and fixes there, if they are comfortable logging it.
 That is a consent and privacy question for each person, not an assumption.
 
@@ -81,9 +85,16 @@ A new Privacy switch, "Keyboard: keep a typing diary for tuning". One event per 
 | context | previous word(s) as tokens, field type (text, email, password, URL), time |
 | taps | per-letter touch offset (the data `TapCalibration` already reads) |
 
-Rules: never recorded in password, email, URL, number or "private" fields; capped size and age; stored in the
-app's private files like `LearnLog`; excluded from backup and sync; a one-tap "Delete diary". Words can be
-stored hashed or masked for a "shape only" mode (length, keys, outcome), for people who want to share less.
+Rules: recorded only where the keyboard already allows learning (the existing `personal` rule in `TokalotKeyboard.kt`:
+not a password field, not a field that asks for no personalized learning, and "learn from my typing" on), and also not in
+email, URL or number fields; capped size and age; stored in the app's private files like `LearnLog` (the app already
+disables Android backup); excluded from sync; a one-tap "Delete diary".
+
+**A tension to decide, not hide.** Replaying a diary (step 3) and learning weights (step 6) need the real words and taps.
+A "shape only" mode is still possible for people who want to share less, but it must drop the key identities too, since the
+key sequence of a word *is* the word. In that mode only aggregate statistics survive (rates, tap offsets per letter, timing),
+and replay is not possible. So the diary has two levels: **full** (replayable, stays on the phone, exported only by the person)
+and **aggregate** (shareable, not replayable).
 
 ### 2. Export a digest, not a raw dump
 
@@ -91,7 +102,8 @@ An "Export for tuning" button builds a **digest** on the phone and shares it as 
 for example into a private Claude conversation. The digest is what a model can use as context:
 
 - summary counts: corrections made, undone, retyped, per-month trend;
-- the top confusions: `typed -> intended` pairs ranked by cost to the user, with counts;
+- the top confusions: `typed -> intended` pairs with counts, ranked by cost to the user (for example: an undone
+  correction or a retype counts more than a picked suggestion, which counts more than an accepted autocorrect);
 - the worst false corrections (right word changed to wrong) and misses (typo left alone);
 - per-letter tap offset table and the keys with the most near-misses;
 - the current constants and keyboard version, so a suggestion refers to the real build;
@@ -105,6 +117,10 @@ A small tool and unit-test style harness that feeds an exported diary through `A
 of constants: corrections that would now be made or dropped, how many of the user's undos they would have avoided, and
 how many real fixes they would lose. This turns a tuning idea ("raise `SURE_ENOUGH` to 7") into a number before it ships.
 It runs in CI on a small synthetic fixture so it can't rot, and locally on a real diary.
+
+Limits of replay: the label is what the person finally kept, which is only known where they accepted, undid, retyped or
+picked. Where a changed constant would have made a *different* correction than the one the person saw, we don't know how they
+would have reacted, so those cases are counted separately as "unknown", not as wins or losses.
 
 ### 4. Agent-readable context
 
@@ -213,18 +229,13 @@ who types like Logan" rather than "does it help an average typist".
 3. Change one constant or dictionary entry, re-run the replay (see the pipeline above), keep it only if the score improves.
 4. Ship as a `[beta]` and compare again with a real diary.
 
-### Where the terms line sits (not legal advice)
+### Benchmark versus training
 
-Google's terms prohibit "reverse engineering our services or underlying technology, such as our machine learning
-models, to extract trade secrets" and "using AI-generated content from our services to develop machine learning
-models" ([Google Terms](https://policies.google.com/terms)). Whether a keyboard's on-device behaviour falls under
-either was not determined, and Gboard's own terms were not read.
-
-- **Benchmark use** (comparing outputs against the known intended text to score Tokalot): considered the lower-risk use.
-- **Training use** (using another keyboard's corrections as labels for a model): closer to what those clauses
-  target. Recommendation for this repo: keep other keyboards' outputs out of any training data. Train only on
-  consenting users' own diaries and open corpora.
-- If this becomes a commercial product, get a lawyer's view first.
+Observing other keyboards to score the Tokalot Keyboard against the known intended text is the use this section is for.
+Using another keyboard's corrections as *labels* for training is a different thing and also a weaker method: it teaches
+the model to copy that keyboard, mistakes included, instead of what the person meant. Train on what people meant
+(their own diaries) and on open corpora. (Google's terms also have clauses on reverse engineering and on using its AI output to
+build models, [Google Terms](https://policies.google.com/terms); noted for completeness.)
 
 ### What it cannot tell us
 
@@ -306,7 +317,7 @@ server-side), and anything Gboard sends to Google.
 
 **What it adds that the others don't:** a view of what Gboard itself does with a real person's taps, which the diary
 (Tokalot-only), accessibility (final text only) and adb harness (scripted) cannot give. If that insight isn't worth the
-maintenance and terms risk, routes 1 and 2 may be enough.
+maintenance, routes 1 and 2 may be enough.
 
 ### Route 4 as a plan: a Gboard capture mod, used for a week
 
@@ -346,7 +357,12 @@ Hook points are *inferred*: Gboard's input and autocorrect paths. Existing patch
 **5. The week**
 - Days 1-2: normal use, to check the log is capturing and nothing leaks into sensitive fields.
 - Days 3-7: normal use plus a short daily note from the person ("rushed on the bus", "typing one-handed", "annoyed by X"). Free text, tied to the day.
-- End of week: export the digest, then switch to the Tokalot Keyboard with its own diary for a comparable week, ideally in similar situations.
+- End of week: export the digest, then use the Tokalot Keyboard with its own diary (route 1, which has to be built first) for a comparable period.
+
+Comparing two different weeks mixes up the keyboard with whatever else changed (what you typed, how busy you were). Alternating
+keyboards by day (A, B, A, B...) after the first week makes the comparison fairer. Also align the metrics before comparing: an
+"undo" is a different gesture on each keyboard, so define each outcome (correction undone, word retyped, suggestion picked) the
+same way in both logs.
 
 **6. Analysis (what an AI does with it)**
 - Build the person's profile: tap offsets per key and per posture, typing speed bands, error clusters, swipe share, edit behaviour, vocabulary.
@@ -373,7 +389,9 @@ Public data helps with the language side but not with how this keyboard's users 
   typos can stand in where real ones are scarce.
 - Large academic mobile-typing datasets and spelling-error corpora also exist (for example from HCI research groups).
   These need to be checked for licence and fitness before use. I have not verified them for this proposal.
-- Public text for language modelling (the bundled word list was built from such sources, see `tools/keyboard/`).
+- The bundled word list itself comes from the AOSP LatinIME English dictionary (2014 build, Apache 2.0), per
+  `tools/keyboard/make_wordlist.py`. Its frequencies and next-word lists are over ten years old, which is relevant to
+  slang, brand names and chat words; `en_US_chat.txt` and `en_US_extra.txt` add some of those.
 
 None of it has this keyboard's key layout, touch noise or the user's own vocabulary, so real diaries are still what
 makes a model good for these users. Public data is best used to pre-train, and diaries to fit.
@@ -381,10 +399,11 @@ makes a model good for these users. Public data is best used to pre-train, and d
 ## Suggested order of work
 
 1. This doc agreed, and the privacy rules signed off.
-2. Typing diary and digest export (Android only), behind the new switch.
+2. Typing diary and digest export (Android only), behind the new switch. Decide the full versus aggregate levels.
 3. Replay harness (first on real diaries, then the black-box benchmark seeded from them) and `TUNING.md`.
 4. First tuning round with the author's own diary, shipped as a beta.
-5. Decide on a learned model once there is enough data.
+5. In parallel, if wanted: the Gboard capture mod (route 4) for a reference week, and choose a harness host.
+6. Decide on a learned model once there is enough data.
 
 ## Open questions
 
