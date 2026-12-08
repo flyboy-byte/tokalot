@@ -91,6 +91,84 @@ taps, intended words, outcomes. Candidates, from cheapest to most work:
 Each step is evaluated by the same replay harness, so a learned model has to beat the hand-tuned one on held-out data
 before it replaces it. The formula stays as the fallback.
 
+## Black-box parity harness: measuring against other keyboards
+
+The idea: run the Tokalot Keyboard and popular keyboards (mainly Gboard, and Samsung Keyboard) inside a controlled
+Android environment, drive them with the same simulated typing, and record what each one does. The script knows the
+text it meant to type, so every run is automatically labelled and gives a score per keyboard. This section records
+two ways to host that environment. **Neither is recommended over the other here**: they trade fidelity for convenience,
+and the choice depends on who has which hardware. "Verified" means I read the source during this research (Dec 2026);
+"inferred" means it follows from how things work but was not checked.
+
+### Option A: a real phone attached to a computer over adb
+
+| | |
+|---|---|
+| How | Phone on USB (or wireless adb) to any PC. A script injects taps with `adb shell input`, switches keyboards with `ime set`, and reads the text field back. |
+| Pros | Real keyboards exactly as users get them, including the Samsung Keyboard on a Samsung phone. Fast. No virtualization needed. The host only runs adb and a script. |
+| Cons | Needs a physical phone per keyboard variant and someone to keep it plugged in. Hard to run in CI. Phone updates can change a reference keyboard mid-study. |
+| Cost | A phone the testers already own, or a cheap used one. No cloud cost. |
+| Verified | adb's `input` command exists and injects input ([Android docs](https://developer.android.com/tools/agents/android-cli/commands/input)). |
+| Inferred | That injected taps reach whichever keyboard is active, that `ime set` switches it, and that a Samsung phone's own keyboard can be driven this way. These are from general adb knowledge and were not tested. |
+
+### Option B: an emulator, locally or in the cloud
+
+| | |
+|---|---|
+| How | Android emulator with a Google Play system image, hardware-accelerated by KVM, driven the same way over adb. Waydroid is a variant that runs Android in a container on Linux. |
+| Pros | Scriptable, repeatable and runnable in CI. Easy to reset to a clean state for each run. No phone to babysit. |
+| Cons | Samsung Keyboard probably is not available (inferred: no Samsung emulator image was found). Whether Gboard installs in Waydroid is unconfirmed. Waydroid was reported slow by the project owner. Android's docs say a VM-accelerated emulator cannot run inside another VM. Emulated touch and timing are not a real touchscreen. |
+| Cost | Free on a local machine with virtualization. GitHub Actions supports hardware-accelerated Android emulation, including 2-vCPU Linux runners ([GitHub changelog](https://blog.github.com/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/)); its pricing for this was not on that page. |
+| Verified | A third-party keyboard (tt9) runs inside Waydroid ([KDE forum](https://discuss.kde.org/t/android-keyboard-not-showing-up-in-waydroid/50660)). KVM requirements and the no-VM-in-a-VM limit ([Android docs](https://developer.android.com/studio/run/emulator-acceleration)). |
+| Inferred | Gboard works on a Google Play emulator image. Cloud VMs differ in whether they expose KVM. |
+
+### Hosted device clouds (a variant of both)
+
+- **Firebase Test Lab** has physical devices at $5/hour and virtual at $1/hour, with small daily free quotas, but the
+  page says it is **deprecated and shuts down on 30 Sep 2027** ([pricing](https://firebase.google.com/docs/test-lab/usage-quotas-pricing)).
+  Not recommended to build on. Verified.
+- **Samsung Remote Test Lab** offers real Galaxy devices with a free signup ([Samsung](https://developer.samsung.com/remote-test-lab)).
+  The page does not say whether you can install your own APK, change the active keyboard or script input, so it is
+  unproven for this purpose. AWS Device Farm and BrowserStack were not evaluated.
+
+### What to capture (either option)
+
+One JSON line per tap or word: the intended text and tap coordinates sent; the text field after each tap (read with
+UI Automator or an accessibility service); what the keyboard did (kept, autocorrected, split); and the suggestion-bar
+contents. Whether the suggestion bar can be read is **unverified**; a screenshot plus OCR is the fallback.
+
+Realistic taps need a noise model. Start with per-key Gaussian offsets fitted to a real person's taps (the keyboard
+already tracks tap offsets for calibration). Aalto's touchscreen-typing model simulates finger movement while
+typing and says its code and data are open to use, with no licence stated, so check each source before use
+([Aalto](https://userinterfaces.aalto.fi/touchscreen-typing)).
+
+### From capture to tuning
+
+1. Aggregate on the host into a **digest**: a typed-to-intended confusion table per keyboard, false corrections,
+   missed typos, per-key accuracy, one headline score per keyboard.
+2. Give an AI the digest, the current constants and version, and the worst ~50 cases. Raw logs stay in files.
+3. Change one constant or dictionary entry, re-run the replay (see the pipeline above), keep it only if the score improves.
+4. Ship as a `[beta]` and compare again with a real diary.
+
+### Where the terms line sits (not legal advice)
+
+Google's terms prohibit "reverse engineering our services or underlying technology, such as our machine learning
+models, to extract trade secrets" and "using AI-generated content from our services to develop machine learning
+models" ([Google Terms](https://policies.google.com/terms)). Whether a keyboard's on-device behaviour falls under
+either was not determined, and Gboard's own terms were not read.
+
+- **Benchmark use** (comparing outputs against the known intended text to score Tokalot): considered the lower-risk use.
+- **Training use** (using another keyboard's corrections as labels for a model): closer to what those clauses
+  target. Recommendation for this repo: keep other keyboards' outputs out of any training data. Train only on
+  consenting users' own diaries and open corpora.
+- If this becomes a commercial product, get a lawyer's view first.
+
+### What it cannot tell us
+
+Simulated typists are only as realistic as the noise model, so scores can look better or worse than real life. A
+clean-slate run misses personalization, which is a large part of why a keyboard feels good to one person. The
+diary data above remains what decides what to tune.
+
 ## Public data, and its limits
 
 Public data helps with the language side but not with how this keyboard's users tap:
@@ -120,3 +198,5 @@ makes a model good for these users. Public data is best used to pre-train, and d
 - Where does an exported digest go (a private chat, a private repo, a form)? It should never be a public issue.
 - Should the desktop apps get the same diary, or is this Android-only?
 - How big does the dataset need to be before step 6 is worth starting?
+- Which host runs the parity harness: a real phone on someone's computer, a local emulator, or a CI emulator?
+- Is a Samsung phone available for Samsung Keyboard runs?
