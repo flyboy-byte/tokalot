@@ -26,7 +26,7 @@ changes. 6 to 8 are where the biggest accuracy gains probably are, and should on
 
 ## 1. Tuning constants are scattered, many inline (enabler, S)
 
-**Verified.** `Autocorrect.kt` has about twenty named constants (`EDIT`, `INS`, `DEL`, `TRANSPOSE`, `FAR`, `VOWEL`,
+**Verified.** `Autocorrect.kt` has about fifteen named constants (`EDIT`, `INS`, `DEL`, `TRANSPOSE`, `FAR`, `VOWEL`,
 `SPLIT`, `SPLIT_SURE`, `SPLIT_ALONE`, `SPLIT_UNKNOWN`, `SURE_ENOUGH`, `CLOSE_ENOUGH`, `CLOSE_SCORE`, `NAME_EDGE`, the
 `budget()` table...) and many more numbers written inline: in `choose()` a real word is replaced only when
 `lead >= 4.5f` and `typedProb < 90` (or `< 140` with context support) and the candidate is within `0.65f` edits; the
