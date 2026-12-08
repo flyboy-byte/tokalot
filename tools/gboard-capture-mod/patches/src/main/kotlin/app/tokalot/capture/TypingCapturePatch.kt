@@ -5,7 +5,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.tokalot.capture.Constants.COMPATIBILITY_GBOARD
 
 private const val CAPTURE = "Lapp/tokalot/capture/extension/TypingCapture;"
-private const val IME = "Landroid/inputmethodservice/InputMethodService;"
+private const val IME = "Ljava/lang/Object;"
 
 /**
  * Stage 1 typing capture. UNBUILT AND UNTESTED: written against the Morphe APIs as used by

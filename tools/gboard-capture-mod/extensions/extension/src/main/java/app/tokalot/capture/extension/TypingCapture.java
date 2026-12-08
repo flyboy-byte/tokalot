@@ -34,8 +34,10 @@ public final class TypingCapture {
     private TypingCapture() {}
 
     /** From onStartInputView(EditorInfo, boolean): decide whether this field may be captured. */
-    public static void onStartInputView(InputMethodService ime, EditorInfo info, boolean restarting) {
+    public static void onStartInputView(Object self, EditorInfo info, boolean restarting) {
         try {
+            if (!(self instanceof InputMethodService)) return;
+            InputMethodService ime = (InputMethodService) self;
             if (log == null) {
                 log = new CaptureLog(new File(ime.getFilesDir(), "capture"), RETENTION_DAYS);
             }
@@ -53,15 +55,17 @@ public final class TypingCapture {
     }
 
     /** From onFinishInput(). */
-    public static void onFinishInput(InputMethodService ime) {
+    public static void onFinishInput(Object self) {
         active = false;
         composed = "";
     }
 
     /** From onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd). */
-    public static void onUpdateSelection(InputMethodService ime, int oldSS, int oldSE,
+    public static void onUpdateSelection(Object self, int oldSS, int oldSE,
                                          int newSS, int newSE, int candS, int candE) {
         try {
+            if (!(self instanceof InputMethodService)) return;
+            InputMethodService ime = (InputMethodService) self;
             if (!active || log == null) return;
             long t = now();
             if (candS >= 0 && candE > candS) {
@@ -73,7 +77,8 @@ public final class TypingCapture {
             } else if (!composed.isEmpty()) {
                 String tail = read(ime, composed.length() + 4, 0);
                 String committed = tail == null ? "" : CaptureGuard.trailingWord(tail);
-                log.event(t, "commit", "outcome", CaptureGuard.outcome(composed, committed),
+                log.event(t, "commit", "outcome",
+                        CaptureGuard.endKind(oldSS, newSS, composed, committed),
                         "typedLen", composed.length(), "finalLen", committed.length(),
                         "typedShape", CaptureGuard.shape(composed),
                         "finalShape", CaptureGuard.shape(committed));
@@ -94,10 +99,14 @@ public final class TypingCapture {
         try {
             if (!active || log == null) return;
             int a = ev.getActionMasked();
+            // POINTER_DOWN/UP matter: two-thumb typing overlaps touches, and the second thumb
+            // arrives as a pointer event with its own index.
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP
-                    || a == MotionEvent.ACTION_CANCEL) {
-                log.event(now(), "touch", "a", a, "x", Math.round(ev.getX()),
-                        "y", Math.round(ev.getY()));
+                    || a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_DOWN
+                    || a == MotionEvent.ACTION_POINTER_UP) {
+                int i = ev.getActionIndex();
+                log.event(now(), "touch", "a", a, "x", Math.round(ev.getX(i)),
+                        "y", Math.round(ev.getY(i)));
             }
         } catch (Throwable ignored) {
         }

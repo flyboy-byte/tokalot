@@ -38,6 +38,10 @@ public class GuardCheck {
         eq("changed", CaptureGuard.outcome("teh", "the"), "outcome changed");
         eq("none", CaptureGuard.outcome("teh", ""), "outcome none");
 
+        eq("abandoned", CaptureGuard.endKind(1, 0, "a", "prev"), "deleting a 1-letter word is abandoned, not changed");
+        eq("kept", CaptureGuard.endKind(3, 4, "teh", "teh"), "commit kept");
+        eq("changed", CaptureGuard.endKind(3, 4, "teh", "the"), "commit changed");
+
         File d = Files.createTempDirectory("capcheck").toFile();
         File dir = new File(d, "capture");
         CaptureLog log = new CaptureLog(dir, 7);

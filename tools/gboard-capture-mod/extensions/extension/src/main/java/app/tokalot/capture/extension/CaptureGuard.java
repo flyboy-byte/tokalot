@@ -76,6 +76,16 @@ public final class CaptureGuard {
         return composed.equals(committed) ? "kept" : "changed";
     }
 
+    /**
+     * What ended a composing word. A cursor that moved LEFT means the word was deleted or the
+     * user tapped elsewhere, not committed; reading the text before the cursor then would grab
+     * the previous word and mislabel it.
+     */
+    public static String endKind(int oldSelStart, int newSelStart, String composed, String committed) {
+        if (newSelStart < oldSelStart) return "abandoned";
+        return outcome(composed, committed);
+    }
+
     private static boolean isWordChar(char c) {
         return Character.isLetter(c) || c == '\'' || c == '’';
     }
