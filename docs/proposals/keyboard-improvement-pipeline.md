@@ -308,6 +308,61 @@ server-side), and anything Gboard sends to Google.
 (Tokalot-only), accessibility (final text only) and adb harness (scripted) cannot give. If that insight isn't worth the
 maintenance and terms risk, routes 1 and 2 may be enough.
 
+### Route 4 as a plan: a Gboard capture mod, used for a week
+
+This is the expanded version of route 4, to be done by the people it is meant for (Logan, and optionally their cousin), on their own
+phones. Nothing here has been built or tested. Items marked *inferred* need to be confirmed on a real Gboard build.
+
+**Goal.** Use a modded Gboard as the daily keyboard for about a week, and end up with a log of how that person really types and
+what Gboard did about it. That is the human baseline the Tokalot Keyboard is then tuned to match or beat, and the data the later
+steps in this proposal need.
+
+**1. Setup**
+- A spare or daily Android phone, Morphe Manager, and one **pinned** Gboard APK version (the patches are version-specific; see the version notes above).
+- Install the patched build **alongside** the Play Gboard, using the package-rename approach existing patches use, so the Play one is untouched.
+  Turn off Play auto-update for the pinned copy so the patch doesn't silently break mid-week. *Inferred: the exact setting depends on how it is installed.*
+- Patch source: a new patch repo started from Morphe's template (the org's repos are GPL-3.0, so a patch repo built from them would be GPL-3.0; verified licence list, my reading of the consequence).
+
+**2. What the mod logs.** Local only, one record per word or gesture, as JSON lines in the app's private storage.
+
+| Field | Detail |
+|---|---|
+| Tap | key, touch x/y, timestamp (keeps the real offset and rhythm) |
+| Gesture | tap, swipe/glide, long-press, and swipe-to-delete or undo gestures |
+| Composing text | the word as typed, and what Gboard showed as its suggestions |
+| Decision | what Gboard did on space or punctuation: kept, autocorrected, split, or left; which suggestion was picked |
+| Edits | backspace runs, undo of an autocorrection, retypes and later fixes of the same word |
+| Context | field type (text, email, password, URL, number), app package, locale, a coarse session id |
+
+Hook points are *inferred*: Gboard's input and autocorrect paths. Existing patches that react to autocorrect undo, to swipes and to typed text in the field show those places can be reached, but each patch fingerprint must be found in the pinned build's code, probably by decompiling it with the Morphe/ReVanced tooling.
+
+**3. Privacy guard (built into the mod, not optional)**
+- **Skip** password, email, URL and number fields and any field Android marks as sensitive; log nothing there.
+- Mask by default: store the word's shape (length, key sequence, outcome) and keep the actual text only for words in a known list or after an opt-in switch.
+- Auto-delete after a set number of days and a one-tap wipe. Data never leaves the phone except by the export below.
+
+**4. Export.** A "Share digest" action in the mod, or a script that pulls the file over adb, produces the same digest format as the Tokalot diary so both feed one pipeline. Raw logs stay on the phone unless the person chooses to share a sample.
+
+**5. The week**
+- Days 1-2: normal use, to check the log is capturing and nothing leaks into sensitive fields.
+- Days 3-7: normal use plus a short daily note from the person ("rushed on the bus", "typing one-handed", "annoyed by X"). Free text, tied to the day.
+- End of week: export the digest, then switch to the Tokalot Keyboard with its own diary for a comparable week, ideally in similar situations.
+
+**6. Analysis (what an AI does with it)**
+- Build the person's profile: tap offsets per key and per posture, typing speed bands, error clusters, swipe share, edit behaviour, vocabulary.
+- Find where Gboard's choices differ from what the person wanted, using undos and retypes as the signal.
+- Feed the profile into the harness seeding steps above, and compare the Tokalot week against the Gboard week on undo rate, retype rate and accepted suggestions.
+
+**7. Success looks like** a digest that lets us name the top few concrete things Gboard does better for this person (for example a particular
+class of fix, or a suggestion pattern), and a tuning change to try in the Tokalot Keyboard for each.
+
+**8. Risks to manage**
+- **Version drift:** a pinned build avoids it; a new Gboard means redoing the patch fingerprints.
+- **Typed-data privacy:** the mod sees everything typed, hence the guard above and keeping the phone's data local.
+- **Skewed baseline:** knowing the keyboard is logging can change how someone types; the first day or two can be discarded.
+- **Samsung Keyboard:** not covered by this route. It needs a different approach (the adb harness on a Samsung phone, or the accessibility route).
+- **Maintenance:** a patch is a small code project that must be kept in step with Gboard. Estimate it as ongoing work, not one-off.
+
 ## Public data, and its limits
 
 Public data helps with the language side but not with how this keyboard's users tap:
@@ -338,6 +393,6 @@ makes a model good for these users. Public data is best used to pre-train, and d
 - Should the desktop apps get the same diary, or is this Android-only?
 - How big does the dataset need to be before step 6 is worth starting?
 - Will the cousin keep a diary too, and is each person comfortable with the posture self-report and a Gboard or Samsung baseline log?
-- Is route 4 (a patched Gboard) worth its terms and maintenance risk, or are routes 1 and 2 enough?
+- Route 4: who writes and maintains the Gboard patch, which Gboard build to pin, and does the cousin also run it for a week?
 - Which host runs the parity harness: a real phone on someone's computer, a local emulator, or a CI emulator?
 - Is a Samsung phone available for Samsung Keyboard runs?
