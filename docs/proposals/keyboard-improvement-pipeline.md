@@ -232,6 +232,62 @@ Simulated typists are only as realistic as the noise model, so scores can look b
 clean-slate run misses personalization, which is a large part of why a keyboard feels good to one person. The
 diary data above remains what decides what to tune.
 
+## Collecting human typing: four routes compared
+
+The diary is the source of truth, so the question is how to get real typing data. These are the routes considered so far.
+**No route is chosen here.** They differ in what they can see, how fragile they are, and what risk they carry.
+"Verified" = read in a source during this research; "inferred" = follows from how Android works but was not checked.
+
+| Route | Captures | Can't capture | Fragility | Main risk |
+|---|---|---|---|---|
+| 1. Tokalot's own on-device diary | Everything the Tokalot Keyboard does: taps, scores, corrections, undos, swipes | Behaviour of other keyboards | Low: Tokalot owns the code | Typing data stored on the phone (opt-in, masked, never synced) |
+| 2. An accessibility service | Text in fields as it changes, from any keyboard | Raw taps, the keyboard's suggestions or internal scores | Medium: depends on apps exposing text | Sees everything on screen, so privacy-heavy; store policies on accessibility use were not checked |
+| 3. adb harness (scripted) | Whatever a script types, on any keyboard | Real human behaviour | Low | Not human data; see the harness section above |
+| 4. A patched Gboard (Morphe) | Potentially taps and internal events inside Gboard | Anything the patch can't reach in obfuscated code | High: breaks across Gboard updates | Terms, security and privacy, below |
+
+### Route 4 in detail: a Morphe patch of Gboard
+
+**What Morphe is (verified).** An Android app modification tool that says it is based on prior work from ReVanced. Its
+GitHub org has a manager app, a patcher, a patches repo and a desktop tool, mostly under GPL-3.0
+([Morphe on GitHub](https://github.com/morpheapp)). Patches find methods in an app's compiled code by matching
+instruction sequences ("fingerprints") and then change that code
+([migration guide](https://github.com/MorpheApp/morphe-patcher/issues/22)). The user patches an APK they supply and installs the result.
+Whether Morphe has any Gboard patch was **not found**, so a patch would have to be written from scratch.
+
+**Is it realistic?**
+- *Patching a keyboard APK is possible in principle (verified by example).* A write-up of patching a SwiftKey APK describes decompiling,
+  editing the compiled code, rebuilding, re-signing with the patcher's own key and installing with adb, and says obfuscated code
+  could still be patched at the bytecode level, with native-library problems being the harder part
+  ([guide](https://dev.to/brutalstrike2/swiftkey-apk-patching-guide-privacy-first-reverse-engineering-1fk3)). That page is
+  about a different keyboard and an individual's account. It says nothing about Play updates.
+- *Signing (inferred).* A patched APK has a different signature than Google's, so Play will not update it in place and Android won't
+  install it over the original. It generally needs to be installed under a changed package name or after removing the original.
+- *Gboard may be a system app (inferred).* It is preinstalled on many phones, notably Pixels, where replacing it is harder than for a normal app.
+  On a Samsung phone Gboard is usually a separate download, but Samsung Keyboard is the default and cannot be patched this way
+  by anyone but Samsung.
+- *Obfuscation (inferred).* Gboard's code is likely obfuscated, so patches would match fingerprints rather than readable names, and
+  they would break whenever an update changes the code. Expect to repair the patch with most releases.
+- *Sign-in and Google services (inferred).* Patched Google apps often need a replacement for Google Play Services (Morphe has a MicroG fork in its org
+  list, which is verified, though its use for Gboard is inferred). A keyboard may not need it, but nothing here confirms that.
+
+**What a patch might capture (all inferred, none tested):** the keys tapped and their positions, the composing text, the suggestion list,
+and which suggestion or correction was accepted. **Likely out of reach:** the neural model's internal scores (those run in native code or
+server-side), and anything Gboard sends to Google.
+
+**Downsides**
+- **Terms.** Google's terms prohibit "reverse engineering our services or underlying technology, such as our machine learning models, to extract trade secrets"
+  ([Google Terms](https://policies.google.com/terms)). Whether modifying a copy of Gboard for personal logging falls under that was not determined,
+  and Gboard's own terms and the Play terms were not read. This route is the closest of the four to the line, so it deserves the most caution. Not legal advice.
+- **Privacy.** A patched keyboard that logs everything typed sees passwords, messages and one-time codes. It would need the same
+  rules as the Tokalot diary: skip sensitive fields, mask by default, keep data on the phone.
+- **Security.** Patched APKs come from unofficial tools and are re-signed. Install only a build made from source you can read.
+- **Fragility.** Likely to need repair after most Gboard updates, and updates can't come through Play.
+- **Scope.** Only the people who patch their own phone, collecting their own typing. It cannot be handed to other people or redistributed.
+
+**What it adds that the others don't:** a view of what Gboard itself does with a real person's taps, which the diary
+(Tokalot-only), accessibility (final text only) and adb harness (scripted) cannot give. If that insight isn't worth the
+maintenance and terms risk, routes 1 and 2 may be enough.
+
 ## Public data, and its limits
 
 Public data helps with the language side but not with how this keyboard's users tap:
@@ -262,5 +318,6 @@ makes a model good for these users. Public data is best used to pre-train, and d
 - Should the desktop apps get the same diary, or is this Android-only?
 - How big does the dataset need to be before step 6 is worth starting?
 - Will the cousin keep a diary too, and is each person comfortable with the posture self-report and a Gboard or Samsung baseline log?
+- Is route 4 (a patched Gboard) worth its terms and maintenance risk, or are routes 1 and 2 enough?
 - Which host runs the parity harness: a real phone on someone's computer, a local emulator, or a CI emulator?
 - Is a Samsung phone available for Samsung Keyboard runs?
